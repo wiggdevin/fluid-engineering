@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="design-source" content="Refero Styles: ClickUp — spectrum-powered work playground (58a2dc02-cdf4-48e7-97f8-4fdf64012edc)">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="design-study" content="SAVEE editorial type, Epidemic Sound on Rebrand Gallery, Otter AI flow on Mobbin">
+<title>Prompt practice • Dictation studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap nav"><a href="#practice" class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Prompt practice</a>
+<nav aria-label="Views"><a href="#practice">Practice</a><a href="#terms">Vocabulary</a><a href="#progress">Progress</a></nav>
+<button class="help" id="help">How it works <span>?</span></button></div></header>
+<main class="wrap">
+<section id="practice">
+<div class="hero"><div><p class="label">01 / DICTATION STUDIO</p><h1>Say what you mean.</h1>
+<p class="sub">Turn one spoken thought into a request someone can act on.</p></div>
+<svg id="wave" viewBox="0 0 266 102" aria-hidden="true"><defs><linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="8" x2="260" y1="35" y2="61"><stop stop-color="#0b88fd"/><stop offset=".33" stop-color="#6647f0"/><stop offset=".63" stop-color="#f73699"/><stop offset="1" stop-color="#fc6d2d"/></linearGradient></defs><g id="bars" fill="url(#spectrum)"></g></svg>
+</div>
+<div class="workbench">
+<article class="paper">
+<div class="controls"><label>Domain<select id="domain"></select></label><label>Intent<select id="intent"><option value="change">Request a change</option><option value="bug">Diagnose a problem</option><option value="question">Ask a question</option></select></label><button class="subtle" id="drill">Try a drill</button></div>
+<div class="task" id="task" hidden></div>
+<div class="status"><strong id="pass">First take</strong><span id="count">0 words</span></div>
+<textarea id="note" autocomplete="off" spellcheck="false" maxlength="12000" aria-label="Your dictation" placeholder="What should change? Speak or type it in your own words."></textarea>
+<div class="micro" id="dictate"><kbd>Right ⌥</kbd><span>Use ordinary FluidVoice here to practice your own wording.</span></div>
+<div id="advice"></div>
+<div class="actions"><button id="advance" class="primary">Review first take <span>→</span></button><button id="copy" class="soft" hidden>Copy draft</button><button class="subtle" id="reset">Start over</button></div>
+<div id="message" role="status" aria-live="polite"></div>
+</article>
+<aside id="coach"></aside>
+</div>
+<div class="below" id="below"></div>
+</section>
+<section id="terms" hidden>
+<div class="hero"><div><p class="label">02 / VOCABULARY</p><h1>Find the exact word.</h1><p class="sub">Choose a term only when its definition matches your intent.</p></div></div>
+<div class="filters"><input type="search" id="search" placeholder="Search a term or everyday phrase" aria-label="Find vocabulary"><select id="category" aria-label="Filter terms"></select></div>
+<p id="termcount"></p><div id="lex"></div>
+</section>
+<section id="progress" hidden>
+<div class="hero"><div><p class="label">03 / YOUR PROGRESS</p><h1>How clear was take one?</h1><p class="sub">Compare your first takes with your own revisions across similar tasks.</p></div></div>
+<div class="filters"><select id="historyDomain" aria-label="Progress domain"></select><select id="historyIntent" aria-label="Progress intent"></select><select id="historyMode" aria-label="Progress mode"><option value="own">My prompts</option><option value="drill">Drills</option></select></div>
+<div id="chart"></div><div id="past"></div>
+<div class="actions"><button id="export" class="soft">Export scores</button><button id="erase" class="subtle">Clear all scores</button></div>
+<p class="small" id="privacy">Only dates, task categories and checklist results are saved in this browser. No dictation text or audio is saved by this page. FluidVoice has its own history.</p>
+</section>
+<footer><span>Prompt practice · Local to this browser</span><button class="subtle" id="look">Try editorial view</button><span id="credit">Visual system · Refero Styles / ClickUp</span></footer>
+</main>
+<dialog id="guide"><form method="dialog"><button class="soft" aria-label="Close" autofocus>Close</button></form><h2>One request, two takes</h2>
+<p>Tap in the editor. With FluidVoice running, tap Right Option once to start, then again to finish. You can also type or paste. Ordinary FluidVoice may still clean your transcript. This page has no microphone or network access.</p>
+<ol><li>Speak naturally. Pick a domain and a task type, or try a practice drill.</li><li>Review six questions. Select the words in your take that answer one, then mark the matching row. Leave a row blank if you cannot point to the evidence.</li><li>Refine the text or dictate again. Check the same six points. Save the score if you want to track it.</li></ol>
+<h3>How to read the score</h3><p>Each point is a self-confirmed detail you could recover from the note. A single phrase can answer multiple questions. The app checks that you selected text, but only you can judge whether it answers the question. Longer words add no points. Compare the same task type over time.</p>
+<p>The score describes one practice exercise. A clear one-line question can be enough for real work even if it leaves optional detail out.</p><div id="scale"></div>
+</dialog>
+<script src="terms.js"></script>
+<script src="practice.js"></script>
+</body>
+</html>

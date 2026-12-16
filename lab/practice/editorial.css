@@ -1,0 +1,51 @@
+/* Optional editorial study, previewed with ?view=editorial.
+   Type contrast from saved SAVEE type reference 4. Dark work surface and
+   numbered controls inspired by the Epidemic Sound Rebrand Gallery study. */
+:root {
+ --ink:#f4f4f1; --muted:#b6b6b6; --line:#3f4042; --light:#232426;
+ --violet:#ff9b65; --display:Georgia,"Times New Roman",serif;
+ background:#171819; color-scheme:dark
+}
+body,header,main,.nav,footer{background:#171819;color:var(--ink)}
+.nav{min-height:74px}
+.brand{font:600 17px Inter,Arial,sans-serif;letter-spacing:-.045em}
+.mark{border-radius:50%;background:#f4f4f1;box-shadow:none;transform:none}
+.mark i{background:#181818}
+nav a[aria-current]{background:none;color:#f7f7f7;border-bottom:2px solid var(--violet);border-radius:0}
+nav a:hover,.subtle:hover,button:hover,.soft:hover,summary:hover{background:#323336}
+.help,.subtle,nav a{color:#c4c4c3}
+.hero{padding:42px 0 26px}
+.label,.microtag,.controls .subtle,.fact[aria-pressed="true"] small,#message:not(:empty){color:var(--violet)}
+h1{font-weight:400;font-size:clamp(42px,5.8vw,78px);letter-spacing:-.056em}
+h2,h3{font-weight:400}
+h2{font-size:30px}
+h3{font-size:24px}
+.sub{font-size:17px}
+#wave{filter:none}
+#bars rect:nth-child(n){fill:#9d9e9f;rx:0}
+#bars rect:nth-child(n+11):nth-child(-n+19){fill:#ff9b65}
+.workbench,.term,details,.stats,.empty,.task,.callout,dialog{border-radius:3px;box-shadow:none;border-color:#393a3d;background:#202123}
+aside{background:#1d1e20}
+textarea,select,input,textarea[readonly]{background:#151617;border-color:#454548;border-radius:3px;color:#f5f5f5}
+textarea{font-size:18px}
+textarea::placeholder{color:#ababaf}
+textarea:focus{box-shadow:none;outline:2px solid var(--violet);outline-offset:3px}
+button,.soft,.primary,.subtle{border-radius:3px}
+.primary,.primary:hover{background:#ff9b65;color:#181818}
+.primary:hover{background:#ffb58b}
+.soft{background:#343537}
+aside>p:not(.label),.tip span,.tip p,.term p,.task,.callout,dialog p,dialog li,details p,.term q{color:#c5c5c7}
+.tip{border-bottom-color:var(--line)}
+.tip b{font-weight:500}
+.tip i{color:var(--violet)}
+kbd{color:#f5f5f5;background:#27282a;border-color:#666;box-shadow:none}
+.term p strong,.scoreline b{color:#fff}
+.callout,.task{background:#2b2726;border-left:2px solid #ff9b65}
+.fact:before,.segments i{background:#414141}.segments .on,.pair span{background:var(--violet)}
+.fact[aria-pressed="true"]:before{background:var(--violet);color:#171819}
+.pair span+span{background:#a6a6af}
+:focus-visible{outline-color:var(--violet)}
+@media(max-width:760px){
+ .hero{padding:25px 0 18px}.hero h1{font-size:clamp(31px,9vw,40px)}
+ .sub{font-size:16px}.nav{min-height:65px}
+}
