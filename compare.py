@@ -1,6 +1,6 @@
 """Synthetic engineering fixtures. No private transcripts."""
 
-from editor import edit
+from editor import MODEL, edit
 import time
 
 SAMPLES = [
@@ -26,7 +26,7 @@ SAMPLES = [
     "Can you check the cloud code and codex settings first do not edit them",
 ]
 if __name__ == "__main__":
-    for m in ("qwen3.5:0.8b", "qwen3.5:4b"):
+    for m in ("qwen3.5:4b", MODEL):
         for i, t in enumerate(SAMPLES):
             a = time.monotonic()
             out, status = edit(t, m)

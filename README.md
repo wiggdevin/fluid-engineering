@@ -4,7 +4,9 @@ A local, optional dictation style for FluidVoice 1.6.14 on Apple Silicon. Tap Le
 
 ## What the style does
 
-FluidVoice handles recording, transcription and insertion. It sends the custom profile's JSON transcript to a loopback provider. The provider uses local Ollama with Qwen 3.5 4B, thinking disabled. The editor checks that all words match in order before accepting hints for punctuation and sentence capitalization. It retains the original spacing and never inserts new lines. A few initial fillers can be dropped. The small glossary requires nearby technical context. “Quinn model” and “Quinn needs help” should resolve differently.
+FluidVoice handles recording, transcription and insertion. The Engineering provider turns a spoken note of 16 words or more into one editable paragraph using Qwen 3.5 9B in local Ollama. It tries to keep the goal, decisions, questions, options, examples and sequence while dropping repetition. It takes its context from this dictation. It does not read the screen, clipboard, project or prior sessions.
+
+Short notes still use the word-aligned punctuation editor and a small technical glossary. Long notes may change words and meaning. The editor skips many literal, code, approval, confidentiality and deletion requests. It rejects a draft if certain checks fail, including changes to digit sequences, explicit branch targets and some actions. These checks can miss omissions, changes in emphasis, actors, timing and scope. Read the result before sending. Review the original in FluidVoice history if needed.
 
 The provider accepts OpenAI-compatible chat completions on 127.0.0.1:11472 and sends inference only to 127.0.0.1:11434. It keeps no request history. FluidVoice's own history, dictionary and final text formatting still apply. There is no new screen reader, external model fallback, agent hook or auto-submit. The active editor will see the text you dictate. A terminal may interpret pasted newlines, so review in an editable draft.
 
@@ -12,7 +14,7 @@ The formatter may return the input unchanged. Examples include literal text, mul
 
 ## Local operation
 
-Run from this checkout with the host's mise Python 3.12 and Xcode command-line tools. Ollama needs the local qwen3.5:4b model. No package installs are required.
+Run from this checkout with the host's mise Python 3.12 and Xcode command-line tools. Ollama needs the local qwen3.5:9b model. No package installs are required.
 
     mise exec -- python3 -m unittest -q
     mise exec -- python3 install.py plan
@@ -30,6 +32,7 @@ This removes the dedicated profile, connection and login agent. Backups and the 
 ## Checks
 
     mise exec -- python3 smoke.py
+    mise exec -- python3 check_drafts.py
     mise exec -- python3 compare.py
 
-The first uses both chat response formats. The second runs fixed synthetic examples directly through the editor at both model sizes. No personal dictations are in this repository.
+The first two check the installed service with both response formats. They cover the connection, short edits, a long rewrite and a protected instruction. The last compares the 4B and 9B models on synthetic notes if both are installed. No private dictations or training weights are in this repository.
