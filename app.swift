@@ -1,5 +1,4 @@
 import AppKit
-import Carbon
 import CoreAudio
 import Foundation
 
@@ -81,21 +80,14 @@ func idle(_ app: NSRunningApplication) {
     if busy { stop("audio in progress") }
   }
 }
-func checkShortcut() {
-  var ref: EventHotKeyRef?
-  let status = RegisterEventHotKey(
-    UInt32(kVK_ANSI_X), UInt32(optionKey), EventHotKeyID(signature: 0x5a53_4556, id: 1),
-    GetApplicationEventTarget(), 0, &ref)
-  guard status == noErr, let ref = ref else { stop("system shortcut conflict") }
-  UnregisterEventHotKey(ref)
-}
+// FluidVoice handles modifier-only taps via flagsChanged. Carbon hotkeys
+// require a non-modifier key. The installer checks saved shortcut conflicts.
 switch action {
 case "read":
   let data = try PropertyListSerialization.data(
     fromPropertyList: snapshot(), format: .binary, options: 0)
   FileHandle.standardOutput.write(data)
 case "check", "close":
-  if action == "check" { checkShortcut() }
   let running = apps()
   guard running.count <= 1 else { stop("multiple FluidVoice processes") }
   guard let app = running.first else {

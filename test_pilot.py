@@ -254,18 +254,20 @@ class TestSettings(unittest.TestCase):
     def test_engineering_hotkey(self):
         import install
 
-        option_x = dict(kind="keyboard", keyCode=7, modifierFlagsRawValue=1 << 19)
-        self.assertEqual(install.SHORTCUT, option_x)
-        self.assertTrue(install.conflict(option_x))
-        self.assertFalse(install.conflict(dict(option_x, modifierFlagsRawValue=0)))
-        self.assertFalse(
-            install.conflict(dict(option_x, keyCode=14, modifierFlagsRawValue=0x1C0000))
+        left = dict(
+            kind="keyboard", keyCode=58, modifierFlagsRawValue=0, modifierKeyCodes=[58]
         )
+        self.assertEqual(install.SHORTCUT, left)
+        self.assertTrue(install.conflict(left))
+        self.assertTrue(install.conflict(dict(keyCode=58, modifierFlagsRawValue=0)))
+        self.assertTrue(install.conflict(dict(keyCode=55, modifierKeyCodes=[55, 58])))
+        self.assertFalse(install.conflict(dict(keyCode=61, modifierFlagsRawValue=0)))
         self.assertFalse(
-            install.conflict(dict(option_x, keyCode=61, modifierFlagsRawValue=0))
+            install.conflict(dict(keyCode=7, modifierFlagsRawValue=1 << 19))
         )
-        with self.assertRaisesRegex(RuntimeError, "shortcut used"):
-            install.added(dict(self.raw, AutoSendDictationShortcuts=[option_x]), 1.0)
+        for name in ("AutoSendDictationShortcuts", "PrimaryDictationShortcuts"):
+            with self.assertRaisesRegex(RuntimeError, "shortcut used"):
+                install.added(dict(self.raw, **{name: [left]}), 1.0)
 
     def test_merge_undo(self):
         import install
