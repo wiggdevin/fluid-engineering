@@ -84,7 +84,7 @@ func idle(_ app: NSRunningApplication) {
 func checkShortcut() {
   var ref: EventHotKeyRef?
   let status = RegisterEventHotKey(
-    14, UInt32(cmdKey | optionKey | controlKey), EventHotKeyID(signature: 0x5a53_4556, id: 1),
+    UInt32(kVK_ANSI_X), UInt32(optionKey), EventHotKeyID(signature: 0x5a53_4556, id: 1),
     GetApplicationEventTarget(), 0, &ref)
   guard status == noErr, let ref = ref else { stop("system shortcut conflict") }
   UnregisterEventHotKey(ref)

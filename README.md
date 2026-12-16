@@ -1,6 +1,6 @@
 # FluidVoice Engineering
 
-A local, optional dictation style for FluidVoice 1.6.14 on Apple Silicon. Press Control–Option–Command–E to start and press it again to finish in toggle mode. In hold mode release to finish. Normal dictation stays on Fluid-1. Review the inserted text before sending.
+A local, optional dictation style for FluidVoice 1.6.14 on Apple Silicon. Press Option–X (⌥X) to start and press it again to finish in toggle mode. In hold mode release to finish. Normal dictation stays on Fluid-1. Review the inserted text before sending.
 
 ## What the style does
 

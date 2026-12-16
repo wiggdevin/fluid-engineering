@@ -251,6 +251,22 @@ class TestBridge(unittest.TestCase):
 
 
 class TestSettings(unittest.TestCase):
+    def test_engineering_hotkey(self):
+        import install
+
+        option_x = dict(kind="keyboard", keyCode=7, modifierFlagsRawValue=1 << 19)
+        self.assertEqual(install.SHORTCUT, option_x)
+        self.assertTrue(install.conflict(option_x))
+        self.assertFalse(install.conflict(dict(option_x, modifierFlagsRawValue=0)))
+        self.assertFalse(
+            install.conflict(dict(option_x, keyCode=14, modifierFlagsRawValue=0x1C0000))
+        )
+        self.assertFalse(
+            install.conflict(dict(option_x, keyCode=61, modifierFlagsRawValue=0))
+        )
+        with self.assertRaisesRegex(RuntimeError, "shortcut used"):
+            install.added(dict(self.raw, AutoSendDictationShortcuts=[option_x]), 1.0)
+
     def test_merge_undo(self):
         import install
 

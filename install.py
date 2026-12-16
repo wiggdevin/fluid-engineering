@@ -37,9 +37,7 @@ ID = bridge.PROFILE_ID
 P = bridge.PROVIDER
 K = "custom:" + P
 CFG = "profile:" + ID
-SHORTCUT = dict(
-    kind="keyboard", keyCode=14, modifierFlagsRawValue=(1 << 18) | (1 << 19) | (1 << 20)
-)
+SHORTCUT = dict(kind="keyboard", keyCode=7, modifierFlagsRawValue=1 << 19)
 CODE = ("bridge.py", "editor.py", "smoke.py")
 CTL = None
 
@@ -136,7 +134,7 @@ def check(p):
 def conflict(s):
     return (
         s
-        and s.get("keyCode") == 14
+        and s.get("keyCode") == SHORTCUT["keyCode"]
         and s.get("modifierFlagsRawValue", 0) & 0x1E0000
         == SHORTCUT["modifierFlagsRawValue"]
     )
@@ -296,7 +294,7 @@ def validate(snapshot, before):
     ):
         require(snapshot.get(k) == before.get(k), "changed " + k)
     print(
-        "Verified Engineering Ctrl+Option+Command+E, Fluid-1 primary, auto-send off, mode",
+        "Verified Engineering Option+X, Fluid-1 primary, auto-send off, mode",
         p.get("HotkeyMode", "hold" if p.get("PressAndHoldMode") else "toggle"),
     )
 
