@@ -37,3 +37,15 @@ For a follow-up experiment, measure the following before fitting.
 - Feed the accepted drafts directly through the proposed runtime checks. Count rejections by cause on fitting and development partitions separately. Here the stricter checks rejected 15 of 28 fitting targets and none of six development targets. This mismatch makes validation loss a poor guide to usable coverage.
 - Pair a faithful paraphrase with an example where a condition governs the wrong action. Check pronoun direction, optionality, negation and each distinct topic. Keep all versions of a source in a single partition. Preserve examples of ordinary preference and comparison when removing hesitation words.
 - Compare fresh drafts with the actual installed editor using one masked review batch. Score all eligible unchanged returns as misses. Keep bypass results, synthetic controls, screened real notes and local-only notes separate. Measure latency from stop to insertion on the physical system before relying on any time claim.
+
+## Long-note evaluation
+
+Treat the complete recording as the unit of evaluation. Give writers the whole request with marked segment boundaries. A natural pause can occur between a condition and its action. Never infer that the segments are independent instructions.
+
+1. Split by source before generating training labels. Keep every draft and identity example from a source in the same group. Check overlapping windows as well as the entire note. Withhold a separate group of long recordings from teachers and fitting.
+2. Ask two writers to review shuffled alternatives against the source and adjacent sections. Use only jointly accepted edits that pass runtime checks. Drop disputed segments from fitting. An unresolved stutter is a poor example of clean prose.
+3. Train on edited examples and copies of clean targets. Track the two validation losses separately. A lower loss on edits can conceal damage to correct text. Retain the zero-update checkpoint if no trained checkpoint clears both tests.
+4. Replay on the target computer. Compare the installed editor, the same generator without fine-tuning, and a word tagger. Change the order between blocks, warm each method, record timeouts and count unchanged eligible outputs as misses. A tagger can delete a qualifier even when every remaining word is copied.
+5. Judge the reassembled note. Separate mechanical coverage from correctness, keep one version of each source per grading session and test graders with deliberately misplaced conditions. Report disputes, missing evidence and local-only material separately. No offline time is evidence of the complete mic-to-editor latency.
+
+The experiments and data remain outside the provider. See [LaserTagger](https://aclanthology.org/D19-1510/) for learning small edits from limited data and [Mind the Pause](https://aclanthology.org/2026.acl-long.2137/) for using disfluency tags to guide generation. The [Yapp Tidy model card](https://huggingface.co/struan-assembly/yapp-tidy) describes the ONNX comparison. Its additional app-specific rules are outside this baseline.
