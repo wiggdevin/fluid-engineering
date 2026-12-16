@@ -26,3 +26,14 @@ Keep raw notes, reviewer output, learned weights and evaluation records in the p
 5. Freeze a selected candidate before replay. Count each eligible fallback, timeout and copy as a miss. Report protected inputs separately. Score complete drafts blind with reviewers independent of the instructors. Never extrapolate a screened subset to all notes. Keep model execution time separate from mic release to visible insertion.
 
 The [release rubric](../.agents/skills/dictation-to-prompt/references/rubric.md) controls deployment. The experiments above have not qualified for use with the shortcut. Keep the final evaluation bank sealed while development checks fail.
+
+## Intent preservation experiments
+
+The local research archive holds two additional designs. Neither is imported by the provider. The word tagger uses frozen Qwen token states, two temporal convolutions and separate decisions for deletions, punctuation and capitalization. Its renderer copies the original words in order and applies local vetoes. A second adapter gives greater training weight to roles, modals, conditions, numbers and short standalone topics. Its post-generation checks compare the ordered markers and the nearby content of a condition. Word checks alone cannot tell which action a condition qualifies.
+
+For a follow-up experiment, measure the following before fitting.
+
+- Give the renderer the reference actions on each **development** source. Report the number of notes with a reachable reference change per operation. If there are none, mark that selection measure uninformative. In this study the final word rules could express no reference edit on any of the six development notes. Keeping the copy baseline supplied no evidence that an edit was correct.
+- Feed the accepted drafts directly through the proposed runtime checks. Count rejections by cause on fitting and development partitions separately. Here the stricter checks rejected 15 of 28 fitting targets and none of six development targets. This mismatch makes validation loss a poor guide to usable coverage.
+- Pair a faithful paraphrase with an example where a condition governs the wrong action. Check pronoun direction, optionality, negation and each distinct topic. Keep all versions of a source in a single partition. Preserve examples of ordinary preference and comparison when removing hesitation words.
+- Compare fresh drafts with the actual installed editor using one masked review batch. Score all eligible unchanged returns as misses. Keep bypass results, synthetic controls, screened real notes and local-only notes separate. Measure latency from stop to insertion on the physical system before relying on any time claim.
