@@ -4,7 +4,7 @@ import http.server
 import json
 import threading
 import time
-from editor import edit, propose, MODEL
+from editor import edit, propose, MODEL, PROBE_TIMEOUT
 
 HOST = "127.0.0.1"
 PORT = 11472
@@ -41,6 +41,9 @@ def parse(request):
         or not user["transcript"].strip()
     ):
         raise ValueError("expected a transcript")
+    user["transcript"].encode(
+        "utf-8"
+    )  # lone surrogates: UnicodeEncodeError (ValueError)
     return user["transcript"]
 
 
@@ -128,11 +131,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ):
             return self.reply(400)
         if raw is None:
-            # FluidVoice's "Test connection" must exercise the real, local model.
+            # FluidVoice's "Test connection" must exercise the real, local model,
+            # but never queue behind or alongside a dictation.
+            if not BUSY.acquire(blocking=False):
+                return self.reply(503)
             try:
-                propose("Can you check the server logs?", MODEL)
+                propose("Can you check the server logs?", MODEL, PROBE_TIMEOUT)
             except Exception:
                 return self.reply(503)
+            finally:
+                BUSY.release()
             out, why = "Ready", "verified"
         elif BUSY.acquire(blocking=False):
             try:
@@ -147,8 +155,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
+    # Bound handler threads so a flood of slow clients cannot exhaust memory.
+    slots = threading.BoundedSemaphore(4)
+
     def handle_error(self, *args):
         pass
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 if __name__ == "__main__":

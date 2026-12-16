@@ -5,10 +5,11 @@ import json
 import time
 from contextlib import closing
 from bridge import HOST, PORT, NAME, BRIEF
+from editor import EDIT_TIMEOUT
 
 
 def post(body, port=PORT):
-    with closing(http.client.HTTPConnection(HOST, port, timeout=12)) as c:
+    with closing(http.client.HTTPConnection(HOST, port, timeout=EDIT_TIMEOUT + 5)) as c:
         c.request(
             "POST",
             "/v1/chat/completions",

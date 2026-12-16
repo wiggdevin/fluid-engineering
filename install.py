@@ -1,8 +1,11 @@
 """Install or remove an isolated FluidVoice style on a signed-in Mac."""
 
+from contextlib import closing
 from pathlib import Path
 import copy
 import hashlib
+import re
+import http.client
 import json
 import os
 import plistlib
@@ -62,11 +65,33 @@ def decode(prefs):
     return p
 
 
-def encode(p):
-    return {
-        k: json.dumps(v, separators=(",", ":")).encode() if k in BINARY else v
-        for k, v in p.items()
-    }
+def encode(p, raw=None):
+    """JSON-encode BINARY keys; keep the app's own bytes for values that did not change."""
+    out = {}
+    for k, v in p.items():
+        if k not in BINARY:
+            out[k] = v
+        elif raw and isinstance(raw.get(k), bytes) and json.loads(raw[k]) == v:
+            out[k] = raw[k]
+        else:
+            out[k] = json.dumps(v, separators=(",", ":")).encode()
+    return out
+
+
+def loaded(value, default):
+    if value is None:
+        return default
+    return json.loads(value) if isinstance(value, (bytes, str)) else value
+
+
+def mentions(value, token):
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    return token in (value if isinstance(value, str) else repr(value))
+
+
+def references(prefs):
+    return any(mentions(v, ID) or mentions(v, P) for v in prefs.values())
 
 
 def fingerprint():
@@ -92,7 +117,7 @@ def check(p):
     )
     require(
         p.get("DictationPromptRoutingScope", "allApps") == "allApps"
-        and not json.loads(p.get("AppPromptBindings", b"[]")),
+        and not loaded(p.get("AppPromptBindings"), []),
         "existing app rules need review",
     )
     require(
@@ -100,8 +125,9 @@ def check(p):
         "legacy provider settings",
     )
     for k, v in p.items():
-        if "Shortcut" in k and isinstance(v, bytes):
-            data = json.loads(v)
+        # Native dictionaries and arrays are checked too; flags and key codes are skipped.
+        if "Shortcut" in k and not isinstance(v, (bool, int, float)):
+            data = loaded(v, [])
             for item in data if isinstance(data, list) else [data]:
                 if isinstance(item, dict):
                     require(not conflict(item), "shortcut used")
@@ -119,6 +145,12 @@ def conflict(s):
 def added(before, now):
     p = decode(before)
     check(p)
+    require(not references(before), "settings already reference this style")
+    ids = p.get("AISettingsAddedProviderIDs", [])
+    require(
+        isinstance(ids, list) and all(isinstance(x, str) for x in ids),
+        "unexpected AISettingsAddedProviderIDs",
+    )
     require(
         not any(
             x["id"] == P or x["baseURL"] == bridge.BASE
@@ -178,18 +210,26 @@ def added(before, now):
         ("ProviderModelVerificationsV1", identity(), now),
     ]:
         d = p.setdefault(attr, {})
-        require(key not in d, "existing setting for " + attr)
+        require(isinstance(d, dict) and key not in d, "existing setting for " + attr)
         d[key] = val
-    return encode(p)
+    return encode(p, before)
 
 
 def removed(current, before):
+    """Remove only this style's entries; prune only containers it emptied."""
     p = decode(current)
+    touched = []
     for k, entry in [("SavedProviders", P), ("DictationPromptProfiles", ID)]:
-        p[k] = [x for x in p.get(k, []) if x["id"] != entry]
-    p["AISettingsAddedProviderIDs"] = [
-        x for x in p.get("AISettingsAddedProviderIDs", []) if x != P
-    ]
+        if isinstance(p.get(k), list):
+            p[k] = [
+                x for x in p[k] if not (isinstance(x, dict) and x.get("id") == entry)
+            ]
+            touched.append(k)
+    if isinstance(p.get("AISettingsAddedProviderIDs"), list):
+        p["AISettingsAddedProviderIDs"] = [
+            x for x in p["AISettingsAddedProviderIDs"] if x != P
+        ]
+        touched.append("AISettingsAddedProviderIDs")
     for key, entry in [
         ("DictationPromptConfigurations", CFG),
         ("AvailableModelsByProvider", K),
@@ -197,8 +237,10 @@ def removed(current, before):
         ("VerifiedProviderFingerprints", K),
         ("ProviderModelVerificationsV1", identity()),
     ]:
-        p.setdefault(key, {}).pop(entry, None)
-    for k in list(p):
+        if isinstance(p.get(key), dict) and entry in p[key]:
+            p[key].pop(entry)
+            touched.append(key)
+    for k in touched:
         if k not in before and p[k] in ([], {}):
             p.pop(k)
     if p.get("PromptModeSelectedPromptID") == ID:
@@ -208,39 +250,39 @@ def removed(current, before):
             else:
                 p.pop(k, None)
     require(p.get("SelectedDictationPromptID") != ID, "reassign main shortcut first")
-    return encode(p)
+    require(not references(p), "other settings still use this style")
+    return encode(p, current)
 
 
 def validate(snapshot, before):
     p = decode(snapshot)
     check(p)
-    c = p["DictationPromptConfigurations"][CFG]
-    require(
-        c == dict(shortcut=SHORTCUT, providerID=P, modelName=bridge.NAME),
-        "wrong hotkey route",
-    )
+    # The app may add fields of its own; ours must be present and unchanged.
+    c = p.get("DictationPromptConfigurations", {}).get(CFG) or {}
+    route = dict(shortcut=SHORTCUT, providerID=P, modelName=bridge.NAME)
+    require(all(c.get(k) == v for k, v in route.items()), "wrong hotkey route")
     require(
         any(
-            x["id"] == ID
-            and x["mode"] == "dictate"
-            and x["prompt"] == bridge.BRIEF
-            and not x["includeContext"]
-            for x in p["DictationPromptProfiles"]
+            x.get("id") == ID
+            and x.get("mode") == "dictate"
+            and x.get("prompt") == bridge.BRIEF
+            and x.get("includeContext") is False
+            for x in p.get("DictationPromptProfiles", [])
         ),
         "wrong prompt",
     )
     require(
         any(
-            x["id"] == P
-            and x["baseURL"] == bridge.BASE
-            and x["models"] == [bridge.NAME]
-            for x in p["SavedProviders"]
+            x.get("id") == P
+            and x.get("baseURL") == bridge.BASE
+            and x.get("models") == [bridge.NAME]
+            for x in p.get("SavedProviders", [])
         ),
         "wrong provider",
     )
     require(
-        p["VerifiedProviderFingerprints"][K] == fingerprint()
-        and identity() in p["ProviderModelVerificationsV1"],
+        p.get("VerifiedProviderFingerprints", {}).get(K) == fingerprint()
+        and identity() in p.get("ProviderModelVerificationsV1", {}),
         "verification differs",
     )
     for k in (
@@ -277,14 +319,85 @@ def reopen():
     time.sleep(4)
 
 
-def backup(folder, data):
+def fresh(prefix):
+    stamp = prefix + time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        folder = BACKUPS / (stamp + (f"-{n}" if n else ""))
+        if not folder.exists():
+            return folder
+    raise RuntimeError("no free backup folder")
+
+
+def backup(prefix, data):
+    folder = fresh(prefix)
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
     (folder / "before.plist").write_bytes(plistlib.dumps(data))
     print("Scoped backup", folder, flush=True)
+    return folder
 
 
-def launch():
+def scrubbed(snapshot):
+    p = decode(snapshot)
+    for x in p.get("SavedProviders", []):
+        if isinstance(x, dict) and x.get("apiKey"):
+            x["apiKey"] = ""
+    return encode(p, snapshot)
+
+
+def owns_socket():
+    job = subprocess.run(
+        ["/bin/launchctl", "print", DOMAIN + "/" + LABEL],
+        capture_output=True,
+        text=True,
+        timeout=3,
+    )
+    pid = re.search(r"^\s*pid = (\d+)$", job.stdout, flags=re.M)
+    if job.returncode or not pid:
+        return False
+    listener = subprocess.run(
+        [
+            "/usr/sbin/lsof",
+            "-nP",
+            "-a",
+            "-p",
+            pid[1],
+            f"-iTCP:{bridge.PORT}",
+            "-sTCP:LISTEN",
+            "-Fn",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=3,
+    )
+    return listener.returncode == 0 and [
+        x for x in listener.stdout.splitlines() if x.startswith("n")
+    ] == [f"n{bridge.HOST}:{bridge.PORT}"]
+
+
+def served():
+    """The bridge answers on the fixed loopback URL with exactly our model."""
+    try:
+        with closing(
+            http.client.HTTPConnection(bridge.HOST, bridge.PORT, timeout=2)
+        ) as c:
+            c.request("GET", "/v1/models")
+            r = c.getresponse()
+            data = json.loads(r.read(65536)) if r.status == 200 else {}
+        return [x.get("id") for x in data.get("data", [])] == [
+            bridge.NAME
+        ] and owns_socket()
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        return False
+
+
+def launch(folder):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((bridge.HOST, bridge.PORT))
+        s.listen(1)
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=False)
+    # The pointer comes first so remove can always find the backup.
+    (ROOT / "backup").write_text(str(folder))
     for f in CODE:
         shutil.copyfile(SRC / f, ROOT / f)
     job = dict(
@@ -300,26 +413,103 @@ def launch():
         plistlib.dump(job, fp)
     run("/bin/launchctl", "bootstrap", DOMAIN, str(AGENT))
     for _ in range(60):
-        try:
-            with socket.create_connection((bridge.HOST, bridge.PORT), timeout=0.2):
-                return
-        except OSError:
-            time.sleep(0.1)
+        if served():
+            return
+        time.sleep(0.1)
     raise RuntimeError("launch failed")
 
 
-def archive():
-    info = plistlib.loads(AGENT.read_bytes())
-    require(
-        info["Label"] == LABEL
-        and info["ProgramArguments"][-1] == str(ROOT / "bridge.py"),
-        "unknown service",
+def loaded_job():
+    return (
+        subprocess.run(
+            ["/bin/launchctl", "print", DOMAIN + "/" + LABEL],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+        == 0
     )
-    dest = BACKUPS / time.strftime("removed-%Y%m%d-%H%M%S")
+
+
+def archive():
+    """Stop and move aside whatever this tool installed. Safe to repeat."""
+    if AGENT.exists():
+        info = plistlib.loads(AGENT.read_bytes())
+        require(
+            info.get("Label") == LABEL
+            and info.get("ProgramArguments", [""])[-1] == str(ROOT / "bridge.py"),
+            "unknown service",
+        )
+    if not (AGENT.exists() or ROOT.exists() or loaded_job()):
+        return
+    subprocess.run(
+        ["/bin/launchctl", "bootout", DOMAIN + "/" + LABEL],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    for _ in range(50):
+        if not loaded_job():
+            break
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("service still loaded")
+    dest = fresh("removed-")
     dest.mkdir(parents=True, mode=0o700)
-    run("/bin/launchctl", "bootout", DOMAIN + "/" + LABEL)
-    shutil.move(AGENT, dest / AGENT.name)
-    shutil.move(ROOT, dest / "runtime")
+    if AGENT.exists():
+        shutil.move(AGENT, dest / AGENT.name)
+    if ROOT.exists():
+        shutil.move(ROOT, dest / "runtime")
+
+
+def revert(before):
+    """Remove this style from the live settings; write only when something changes."""
+    live = read()
+    restore = removed(live, before)
+    if decode(restore) != decode(live):
+        write(live, restore)
+
+
+def uninstall_style(before):
+    restart = closed()
+    try:
+        backup("undo-", scrubbed(read()))
+        revert(before)
+        archive()
+    finally:
+        if restart:
+            reopen()
+
+
+def install_style(original):
+    folder = backup("", original)
+    try:
+        launch(folder)
+        smoke.connection()
+        restart = closed()
+    except BaseException:
+        archive()
+        raise
+    try:
+        current = read()
+        require(decode(current) == decode(original), "settings changed while closing")
+        write(current, added(current, time.time()))
+        validate(read(), original)
+    except BaseException:
+        try:
+            revert(original)
+        except BaseException:
+            # Keep the runtime and its backup pointer so remove can finish later.
+            print("Restore failed; run remove after review", file=sys.stderr)
+            raise
+        archive()
+        raise
+    finally:
+        if restart:
+            reopen()
+    try:
+        validate(read(), original)
+    except BaseException:
+        uninstall_style(original)
+        raise
 
 
 def existing():
@@ -330,39 +520,41 @@ def existing():
 
 def main(action):
     global CTL
+    require(
+        action in ("plan", "install", "check", "remove"),
+        "expected plan, install, check or remove",
+    )
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as td:
         CTL = Path(td) / "appctl"
         run("/usr/bin/xcrun", "swiftc", str(SRC / "app.swift"), "-o", str(CTL))
         app = plistlib.loads((APP / "Contents/Info.plist").read_bytes())
+        require(app.get("CFBundleIdentifier") == "com.FluidApp.app", "unexpected app")
+        # Removal must still work after a FluidVoice update.
         require(
-            app["CFBundleIdentifier"] == "com.FluidApp.app"
-            and app["CFBundleShortVersionString"] == "1.6.14",
+            action == "remove" or app.get("CFBundleShortVersionString") == "1.6.14",
             "review FluidVoice version",
         )
         if action == "check":
             validate(read(), existing())
+            require(served(), "bridge not serving")
             smoke.connection()
             return
         if action == "remove":
-            before = existing()
-            restart = closed()
-            try:
-                live = read()
-                restore = removed(live, before)
-                backup(BACKUPS / time.strftime("undo-%Y%m%d-%H%M%S"), live)
-                write(live, restore)
-            finally:
-                if restart:
-                    reopen()
-            archive()
+            if (ROOT / "backup").exists():
+                uninstall_style(existing())
+            else:
+                require(not references(read()), "settings use this style; no backup")
+                archive()
             return
         require(
-            action in ("plan", "install"), "expected plan, install, check or remove"
+            not ROOT.exists() and not AGENT.exists() and not loaded_job(),
+            "installation exists",
         )
-        require(not ROOT.exists() and not AGENT.exists(), "installation exists")
         with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind((bridge.HOST, bridge.PORT))
+            s.listen(1)
         run(CTL, "check")
         original = read()
         draft = added(original, time.time())
@@ -372,33 +564,7 @@ def main(action):
         )
         if action == "plan":
             return
-        folder = BACKUPS / time.strftime("%Y%m%d-%H%M%S")
-        backup(folder, original)
-        launch()
-        (ROOT / "backup").write_text(str(folder))
-        try:
-            smoke.connection()
-            restart = closed()
-        except Exception:
-            archive()
-            raise
-        try:
-            current = read()
-            require(
-                decode(current) == decode(original), "settings changed while closing"
-            )
-            write(current, added(current, time.time()))
-            validate(read(), original)
-        except Exception:
-            live = read()
-            if live != original and ID in str(live.get("DictationPromptProfiles", b"")):
-                write(live, removed(live, original))
-            archive()
-            raise
-        finally:
-            if restart:
-                reopen()
-        validate(read(), original)
+        install_style(original)
 
 
 if __name__ == "__main__":

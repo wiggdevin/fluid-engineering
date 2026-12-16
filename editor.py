@@ -3,7 +3,6 @@
 import http.client
 import json
 import re
-import difflib
 from contextlib import closing
 
 MODEL = "qwen3.5:4b"
@@ -26,7 +25,7 @@ TERMS = (
         "GitHub",
     ),
     (
-        r"(?:quinn|qwen)(?= (?:model|3\.5\b|2\.5\b|local model|weights|checkpoint))",
+        r"(?:quinn|qwen)(?= (?:model|3\.5|2\.5|local model|weights|checkpoint)\b)",
         "Qwen",
     ),
     (
@@ -51,222 +50,156 @@ LITERAL = re.compile(
     re.I,
 )
 PROTECTED = re.compile(r"[^A-Za-z'-]|[a-z][A-Z]|[A-Z]{2}")
+# Seconds for one local inference, cold load included: dictation stays under
+# FluidVoice's 30 s request limit, the connection test under 15 s.
+EDIT_TIMEOUT = 25
+PROBE_TIMEOUT = 13
+# Sentence starters that are safe to capitalize. Tool names (make, go, just) stay as spoken.
+CAPITAL = frozenset(
+    """i i'm i'd i've i'll can could would should what where when why how which is
+    are also then now first next finally second please let's let don't do did does
+    before after if it we you the that this check review run keep show investigate
+    explain tell look actually for hey no yes maybe my use and but will there here
+    wait stop fix leave ask try confirm verify summarize""".split()
+)
+NEGATORS = frozenset(
+    "not never no without unless only if except until before cannot nor neither".split()
+)
+# No sentence boundary right before these words.
+HOLD = frozenset(
+    """if unless except until only without or before when provided but instead
+    actually not never""".split()
+)
+LEAD = frozenset(
+    "also and so then but or actually okay ok hey please now first next finally well um uh".split()
+)
+AUX = frozenset("can could would should will is are was were am does did has".split())
+SUBJECT_AUX = frozenset(("do", "have"))
+SUBJECTS = frozenset(("you", "we", "i", "they", "he", "she"))
+WH = frozenset("what why how which where when who".split())
+# A spoken command runs from a tool name to the next clause word; it gets no punctuation.
+COMMANDS = frozenset(
+    "git gh npm npx pnpm yarn pip pip3 brew docker kubectl cargo curl sudo cd rm mkdir chmod ssh".split()
+)
+CLAUSE = frozenset(
+    "then and but also please so or after before if when once because can could would should i we you don't do let's".split()
+)
+ENDS = (".", "?", "!")
+
+
+def norm(word):
+    return word.rstrip(".,!?").lower().replace("’", "'")
+
+
+def interrogative(first, second):
+    if first in SUBJECT_AUX:
+        return second in SUBJECTS
+    if first in AUX:
+        return second not in ("not", "never", "be")
+    return first in WH
 
 
 def prepare(raw):
-    # Do not reinterpret text that might describe a literal or a correction.
+    # Do not reinterpret text that might describe a literal, a name or a correction.
     if LITERAL.search(raw) or re.search(
-        r"\b(?:actually|instead|sorry|correction|i meant|not the word)\b", raw, re.I
+        r"\b(?:actually|instead|sorry|correction|i meant|not the word|named?|called|titled|rename[ds]?)\b",
+        raw,
+        re.I,
     ):
         return raw
-    s = re.sub(r"^(?:um|uh)(?:,)? +(?=[A-Za-z])", "", raw, count=1, flags=re.I)
+    s = raw
+    # Drop a leading filler only when it is not the subject ("um is a unit").
+    m = re.match(r"(?:um|uh),? +([A-Za-z']+)", raw, re.I)
+    if m and norm(m.group(1)) in CAPITAL - {"is", "are"}:
+        s = raw[m.start(1) :]
     for pat, term in PATTERNS:
         s = pat.sub(term, s)
     return s
 
 
+def commands(keys, words):
+    """True for each word inside a spoken shell command."""
+    spans, inside = [], False
+    for k, w in zip(keys, words):
+        if k in COMMANDS:
+            inside = True
+        elif inside and k in CLAUSE:
+            inside = False
+        spans.append(inside)
+        if w.endswith((".", ",", "?", "!")):
+            inside = False
+    return spans
+
+
 def project(source, proposal):
-    """Use aligned punctuation hints only. Reconstruct every word from the transcript."""
+    """Copy every word from the transcript; take only aligned punctuation and capitals."""
     a = list(re.finditer(r"\S+", source))
-    b = list(re.finditer(r"\S+", proposal))
+    b = proposal.split()
     if (
         not a
         or not b
         or proposal.lstrip().startswith(("{", "[", "`", "#", "<", "Output:"))
     ):
         return None
+    words = [t.group() for t in a]
+    keys = [norm(w) for w in words]
+    # Any changed, dropped or added word: ignore every hint.
+    if keys != [norm(g) for g in b]:
+        return None
+    command = commands(keys, words)
+    out = []
 
-    def core(word):
-        return word.rstrip(".,!?").lower()
+    def allowed(i, mark):
+        k = keys[i]
+        if k in NEGATORS or k.endswith("n't"):
+            return False
+        if mark == ",":
+            return True
+        if i + 1 < len(keys) and keys[i + 1] in HOLD:
+            return False
+        start = i
+        while start and not out[start - 1].endswith(ENDS):
+            start -= 1
+        segments = [start] + [j + 1 for j in range(start, i) if out[j].endswith(",")]
+        question = False
+        for j in segments:
+            while j <= i and keys[j] in LEAD:
+                j += 1
+            if j <= i:
+                question |= interrogative(keys[j], keys[j + 1] if j < i else "")
+        # A question stays a question and a statement stays a statement.
+        return question == (mark == "?")
 
-    old = [core(t.group()) for t in a]
-    new = [core(t.group()) for t in b]
-    if old == new:
-        aligned = dict(enumerate(range(len(a))))
-    else:
-        if max(len(a), len(b)) > 500:
-            return None
-        matches = difflib.SequenceMatcher(
-            None, old, new, autojunk=False
-        ).get_matching_blocks()
-        aligned = {x + k: y + k for x, y, n in matches for k in range(n)}
-        # Skip partially matched edits and any omitted or inserted protected token.
-        if len(aligned) < 0.88 * max(len(a), len(b)):
-            return None
-        target = set(aligned.values())
-        if any(
-            i not in aligned and PROTECTED.search(t.group().rstrip(".,!?"))
-            for i, t in enumerate(a)
+    for i, (word, guess) in enumerate(zip(words, b)):
+        basic = word.rstrip(".,!?")
+        plain = re.fullmatch(
+            r"[A-Za-z]+(?:['’][a-z]+)?", basic
+        ) and not PROTECTED.search(basic.replace("’", "'"))
+        if (
+            plain
+            and basic.islower()
+            and keys[i] in CAPITAL
+            and guess[:1].isupper()
+            and (not out or out[-1].endswith(ENDS))
         ):
-            return None
-        if any(
-            j not in target and PROTECTED.search(t.group().rstrip(".,!?"))
-            for j, t in enumerate(b)
+            word = word[0].upper() + word[1:]
+        mark = guess[len(guess.rstrip(".,!?")) :]
+        if (
+            plain
+            and len(word) == len(basic)
+            and not command[i]
+            and mark in (".", ",", "?")
+            and allowed(i, mark)
         ):
-            return None
+            word += mark
+        out.append(word)
     result = []
     for i, t in enumerate(a):
-        word = t.group()
-        sep = source[a[i - 1].end() if i else 0 : t.start()]
-        j = aligned.get(i)
-        if j is not None:
-            guess = b[j].group()
-            before = (not i and not j) or (i > 0 and aligned.get(i - 1) == j - 1)
-            after = (i + 1 == len(a) and j + 1 == len(b)) or (
-                i + 1 < len(a) and aligned.get(i + 1) == j + 1
-            )
-            basic = word.rstrip(".,!?")
-            if (
-                before
-                and i
-                and sep == " "
-                and result[-1].endswith((".", "?", "!"))
-                and "\n\n" in proposal[b[j - 1].end() : b[j].start()]
-            ):
-                sep = "\n\n"
-            if re.fullmatch(
-                r"[A-Za-z]+(?:['’][a-z]+)?", basic
-            ) and not PROTECTED.search(basic.replace("’", "'")):
-                if (
-                    before
-                    and basic.islower()
-                    and basic
-                    in {
-                        "i",
-                        "i'm",
-                        "i’d",
-                        "i've",
-                        "i'll",
-                        "can",
-                        "could",
-                        "would",
-                        "should",
-                        "what",
-                        "where",
-                        "when",
-                        "why",
-                        "how",
-                        "which",
-                        "is",
-                        "are",
-                        "also",
-                        "then",
-                        "now",
-                        "first",
-                        "next",
-                        "finally",
-                        "second",
-                        "please",
-                        "just",
-                        "let's",
-                        "let",
-                        "don't",
-                        "don’t",
-                        "do",
-                        "did",
-                        "does",
-                        "before",
-                        "after",
-                        "if",
-                        "it",
-                        "we",
-                        "you",
-                        "the",
-                        "that",
-                        "this",
-                        "check",
-                        "review",
-                        "run",
-                        "keep",
-                        "make",
-                        "show",
-                        "investigate",
-                        "explain",
-                        "tell",
-                        "look",
-                        "go",
-                        "actually",
-                        "for",
-                        "hey",
-                        "no",
-                        "yes",
-                        "maybe",
-                        "my",
-                        "use",
-                        "and",
-                        "but",
-                        "will",
-                        "there",
-                        "here",
-                    }
-                    and guess[0].isupper()
-                    and (not i or result[-1].endswith((".", "?", "!")))
-                ):
-                    word = word[0].upper() + word[1:]
-                mark = guess[len(basic) :]
-                if after and len(word) == len(basic) and mark in (".", ",", "?"):
-                    # Do not insert punctuation between a negation and the verb.
-                    if (
-                        i + 1 < len(old)
-                        and old[i + 1]
-                        in {
-                            "if",
-                            "unless",
-                            "except",
-                            "until",
-                            "only",
-                            "without",
-                            "or",
-                            "before",
-                            "when",
-                            "provided",
-                            "but",
-                            "instead",
-                            "actually",
-                        }
-                    ) and mark in {".", "?"}:
-                        mark = ""
-                    if (
-                        mark == "?"
-                        and old[i] in {"deploy", "push", "merge", "delete", "commit"}
-                        and not any(
-                            q in old[:i]
-                            for q in (
-                                "can",
-                                "could",
-                                "why",
-                                "would",
-                                "do",
-                                "did",
-                                "how",
-                                "should",
-                                "is",
-                                "are",
-                                "will",
-                                "what",
-                                "which",
-                            )
-                        )
-                    ):
-                        mark = ""
-                    if old[i] not in {
-                        "not",
-                        "never",
-                        "no",
-                        "without",
-                        "unless",
-                        "only",
-                        "if",
-                        "except",
-                        "until",
-                        "before",
-                    }:
-                        word += mark
-        result.extend((sep, word))
+        result.extend((source[a[i - 1].end() if i else 0 : t.start()], out[i]))
     return "".join(result) + source[a[-1].end() :]
 
 
-def propose(source, model=MODEL):
+def propose(source, model=MODEL, timeout=EDIT_TIMEOUT):
     if model not in ("qwen3.5:0.8b", "qwen3.5:4b"):
         raise ValueError("unsupported local model")
     body = {
@@ -282,7 +215,7 @@ def propose(source, model=MODEL):
         "think": False,
         "options": {"temperature": 0, "num_predict": max(160, len(source) // 2 + 100)},
     }
-    with closing(http.client.HTTPConnection("127.0.0.1", 11434, timeout=5)) as c:
+    with closing(http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)) as c:
         c.request(
             "POST", "/api/chat", json.dumps(body), {"Content-Type": "application/json"}
         )
@@ -304,7 +237,7 @@ def propose(source, model=MODEL):
     return m["content"]
 
 
-def edit(raw, model=MODEL):
+def edit(raw, model=MODEL, timeout=EDIT_TIMEOUT):
     if (
         len(raw) > 4200
         or len(raw.split()) < 3
@@ -314,7 +247,7 @@ def edit(raw, model=MODEL):
         return raw, "literal"
     source = prepare(raw)
     try:
-        out = project(source, propose(source, model))
+        out = project(source, propose(source, model, timeout))
     except (
         OSError,
         http.client.HTTPException,
@@ -328,11 +261,4 @@ def edit(raw, model=MODEL):
         return raw, "unavailable"
     if out is None:
         return raw, "rejected"
-    if len(out) > 240:
-        out = re.sub(
-            r"(?<=[.?!]) (?=(?:Please |Next, |Finally, |I also |Can you |Could you |Do not |Don't |Make sure ))",
-            "\n\n",
-            out,
-            count=3,
-        )
     return out, "edited" if out != raw else "kept"

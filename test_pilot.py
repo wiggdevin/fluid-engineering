@@ -83,12 +83,67 @@ class TestProjection(unittest.TestCase):
             editor.project("don't run the tests", "Don't run the tests."),
             "Don't run the tests.",
         )
+        # A statement never becomes a question, and no line breaks are inserted.
         self.assertEqual(
             editor.project(
                 "the API is down can you help", "The API is down?\n\nCan you help?"
             ),
-            "The API is down?\n\nCan you help?",
+            "The API is down can you help",
         )
+        self.assertEqual(
+            editor.project(
+                "I think the API is down can you help",
+                "I think the API is down. Can you help?",
+            ),
+            "I think the API is down. Can you help?",
+        )
+
+    def test_review_regressions(self):
+        for a, b in [
+            ("do not deploy", "Do not deploy?"),
+            ("the API is down", "The API is down?"),
+            ("Can you check? Do not merge", "Can you check? Do not merge?"),
+            ("don't ship to production", "Don't ship to production?"),
+            ("run the test", "Run the test?"),
+        ]:
+            with self.subTest(a=a):
+                self.assertEqual((editor.project(a, b) or a).count("?"), a.count("?"))
+        for a in ["don't", "can’t", "won't", "cannot", "never", "not", "without"]:
+            with self.subTest(a=a):
+                s = a + " deploy changes"
+                out = editor.project(s, a + ". Deploy changes") or s
+                self.assertEqual(out.lower(), s)
+        for s in [
+            "Quinn models the data",
+            "Quinn modelled that in clay",
+            "I spoke with Quinn backstage",
+            "um is a unit symbol",
+            "set the project name to super base database",
+        ]:
+            self.assertEqual(editor.prepare(s), s)
+        t = "do not proceed wait for approval"
+        self.assertNotIn(
+            "\n", editor.project(t, "Do not proceed.\n\nWait for approval.") or t
+        )
+
+    def test_boundaries(self):
+        self.assertEqual(
+            editor.project("run git checkout main", "Run git checkout main."),
+            "Run git checkout main",
+        )
+        self.assertEqual(
+            editor.project("we should not deploy", "We should. Not deploy."),
+            "We should not deploy.",
+        )
+        self.assertEqual(
+            editor.project(
+                "do not proceed wait for approval",
+                "Do not proceed.\n\nWait for approval.",
+            ),
+            "Do not proceed. Wait for approval.",
+        )
+        # A changed or added word discards every hint.
+        self.assertIsNone(editor.project("check the logs", "Check the server logs."))
 
     def test_finish(self):
         for data in [
@@ -160,9 +215,29 @@ class TestBridge(unittest.TestCase):
                 )
                 self.assertEqual(c.getresponse().status, 400)
 
+    def post(self, payload):
+        with closing(
+            http.client.HTTPConnection(bridge.HOST, self.port, timeout=3)
+        ) as c:
+            c.request(
+                "POST",
+                "/v1/chat/completions",
+                json.dumps(payload),
+                {"Content-Type": "application/json"},
+            )
+            return c.getresponse().status
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_probe_busy(self):
+        probe = dict(model=bridge.NAME, messages=[dict(role="user", content="test")])
+        with patch("bridge.propose", side_effect=AssertionError), bridge.BUSY:
+            self.assertEqual(self.post(probe), 503)
+        with patch("bridge.propose", return_value="ok") as m:
+            self.assertEqual(self.post(probe), 200)
+            self.assertEqual(m.call_args.args[2], editor.PROBE_TIMEOUT)
+
+    def test_surrogate(self):
+        payload = smoke.request("check the \ud800 logs")
+        self.assertEqual(self.post(payload), 400)
 
 
 class TestSettings(unittest.TestCase):
@@ -200,3 +275,134 @@ class TestSettings(unittest.TestCase):
                 ),
                 1800000000.0,
             )
+
+    def setUp(self):
+        import install
+
+        self.install = install
+        self.raw = install.encode(
+            {
+                "SelectedDictationPromptID": "__FLUID_1__",
+                "DictationPromptProfiles": [{"id": "old", "name": "Old"}],
+                "SelectedModelByProvider": {},
+            }
+        )
+
+    def test_settings_edges(self):
+        install = self.install
+        new = install.added(self.raw, 1800000000.0)
+        # A pre-existing empty container survives; only ones we emptied are pruned.
+        self.assertEqual(
+            install.decode(install.removed(new, self.raw)), install.decode(self.raw)
+        )
+        # A partial write (provider only) still rolls back cleanly.
+        partial = dict(self.raw, SavedProviders=new["SavedProviders"])
+        self.assertEqual(
+            install.decode(install.removed(partial, self.raw)),
+            install.decode(self.raw),
+        )
+        # Unchanged binary values keep their original bytes.
+        spaced = dict(new, DictationPromptProfiles=b'[ {"id": "old", "name": "Old"} ]')
+        self.assertEqual(
+            install.removed(spaced, self.raw)["DictationPromptProfiles"],
+            spaced["DictationPromptProfiles"],
+        )
+        with self.assertRaises(RuntimeError):
+            install.removed(
+                dict(new, AppPromptBindings=json.dumps([install.ID]).encode()), self.raw
+            )
+        extra = install.decode(new)
+        extra["DictationPromptConfigurations"][install.CFG]["extra"] = 1
+        extra["DictationPromptProfiles"][-1]["extra"] = 1
+        install.validate(install.encode(extra), self.raw)
+        with self.assertRaises(RuntimeError):
+            install.added(dict(self.raw, AISettingsAddedProviderIDs=b"[]"), 1.0)
+
+    def test_encode_keeps_bytes(self):
+        install = self.install
+        raw = {"SavedProviders": b"[ ]", "DictationPromptProfiles": b"[]"}
+        self.assertEqual(install.encode(install.decode(raw), raw), raw)
+
+
+class TestInstallFlow(unittest.TestCase):
+    """install_style with every outside effect mocked."""
+
+    def run_flow(self, fail=None, post_fail=False):
+        import install
+
+        original = install.encode({"SelectedDictationPromptID": "__FLUID_1__"})
+        state = {"live": dict(original), "calls": []}
+
+        def write(before, after):
+            state["calls"].append("write")
+            if fail == "write" and state["calls"].count("write") == 1:
+                state["live"] = dict(before, SavedProviders=after["SavedProviders"])
+                raise RuntimeError("partial write")
+            state["live"] = after
+
+        reads = []
+
+        def validate(snapshot, before):
+            reads.append(snapshot)
+            if fail == "validate" or (post_fail and len(reads) == 2):
+                raise RuntimeError("validation")
+
+        def step(name, error=None):
+            def f(*a, **k):
+                state["calls"].append(name)
+                if error:
+                    raise error
+                return True
+
+            return f
+
+        with (
+            patch.multiple(
+                install,
+                backup=step("backup"),
+                launch=step(
+                    "launch", RuntimeError("launch") if fail == "launch" else None
+                ),
+                closed=step("close"),
+                reopen=step("reopen"),
+                archive=step("archive"),
+                read=lambda: dict(state["live"]),
+                write=write,
+                validate=validate,
+            ),
+            patch.object(install.smoke, "connection", step("smoke")),
+        ):
+            try:
+                install.install_style(original)
+                error = None
+            except RuntimeError as e:
+                error = e
+        return install, original, state, error
+
+    def test_success(self):
+        install, original, state, error = self.run_flow()
+        self.assertIsNone(error)
+        self.assertNotIn("archive", state["calls"])
+        self.assertTrue(install.references(state["live"]))
+
+    def test_failures_restore_and_archive(self):
+        for fail in ("validate", "write", "launch"):
+            with self.subTest(fail=fail):
+                install, original, state, error = self.run_flow(fail)
+                self.assertIsNotNone(error)
+                self.assertIn("archive", state["calls"])
+                self.assertEqual(
+                    install.decode(state["live"]), install.decode(original)
+                )
+                if fail != "launch":
+                    self.assertEqual(state["calls"][-1], "reopen")
+
+    def test_post_relaunch_failure_uninstalls(self):
+        install, original, state, error = self.run_flow(post_fail=True)
+        self.assertIsNotNone(error)
+        self.assertEqual(install.decode(state["live"]), install.decode(original))
+        self.assertEqual(state["calls"][-2:], ["archive", "reopen"])
+
+
+if __name__ == "__main__":
+    unittest.main()

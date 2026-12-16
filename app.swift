@@ -35,33 +35,50 @@ func snapshot() -> [String: Any] {
 func apps() -> [NSRunningApplication] {
   NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
 }
-func property(_ id: AudioObjectID, _ key: AudioObjectPropertySelector) -> [UInt32] {
+func property(_ id: AudioObjectID, _ key: AudioObjectPropertySelector) -> [UInt32]? {
   var addr = AudioObjectPropertyAddress(
     mSelector: key, mScope: kAudioObjectPropertyScopeGlobal,
     mElement: kAudioObjectPropertyElementMain)
   var size: UInt32 = 0
-  guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr else {
-    stop("audio state unavailable")
-  }
+  guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr else { return nil }
   if size == 0 { return [] }
   var result = [UInt32](repeating: 0, count: Int(size) / 4)
   guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &result) == noErr else {
-    stop("audio activity changed")
+    return nil
   }
-  return result
+  return Array(result.prefix(Int(size) / 4))
 }
-func idle(_ app: NSRunningApplication) {
-  guard !app.isActive, app.isFinishedLaunching,
-    app.bundleURL?.path == "/Applications/FluidVoice.app"
-  else { stop("FluidVoice active or starting") }
-  for id in property(
-    AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
-  {
-    if property(id, kAudioProcessPropertyPID).first == UInt32(app.processIdentifier)
-      && property(id, kAudioProcessPropertyIsRunningInput).first != 0
-    {
-      stop("recording in progress")
+// true: the app has audio input or output running; nil: the state could not be read.
+func audioActive(_ pid: pid_t) -> Bool? {
+  guard
+    let list = property(
+      AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+  else { return nil }
+  for id in list {
+    guard let owner = property(id, kAudioProcessPropertyPID) else { return nil }
+    if owner.first == UInt32(pid) {
+      guard let running = property(id, kAudioProcessPropertyIsRunning) else { return nil }
+      if running.first != 0 { return true }
     }
+  }
+  return false
+}
+// Sample across a grace period; the run loop must spin for isActive to update.
+func idle(_ app: NSRunningApplication) {
+  let pid = app.processIdentifier
+  guard pid > 0 else { stop("FluidVoice not ready") }
+  for sample in 0..<7 {
+    if sample > 0 { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+    guard !app.isTerminated, !app.isActive, app.isFinishedLaunching,
+      app.bundleURL?.path == "/Applications/FluidVoice.app"
+    else { stop("FluidVoice active or starting") }
+    var state = audioActive(pid)
+    for _ in 0..<3 where state == nil {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+      state = audioActive(pid)
+    }
+    guard let busy = state else { stop("audio state unavailable") }
+    if busy { stop("audio in progress") }
   }
 }
 func checkShortcut() {
@@ -87,8 +104,7 @@ case "check", "close":
   }
   idle(app)
   if action == "close" {
-    Thread.sleep(forTimeInterval: 1.5)
-    idle(app)
+    // Polite quit only; never force quit.
     guard app.terminate() else { stop("app did not accept quit") }
     for _ in 0..<100 {
       if app.isTerminated {
