@@ -145,6 +145,16 @@ class TestProjection(unittest.TestCase):
         # A changed or added word discards every hint.
         self.assertIsNone(editor.project("check the logs", "Check the server logs."))
 
+    def test_approval_condition_stays_attached(self):
+        for word in ("after", "once", "before", "if", "unless", "until"):
+            raw = f"ship it {word} I approve the PR let me know"
+            for proposed in (
+                f"Ship it. {word.capitalize()} I approve the PR, let me know.",
+                f"Ship it {word}. I approve the PR, let me know.",
+            ):
+                with self.subTest(proposed=proposed):
+                    self.assertIn(f"it {word} I approve", editor.project(raw, proposed))
+
     def test_finish(self):
         for data in [
             {},

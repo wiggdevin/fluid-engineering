@@ -25,7 +25,7 @@ The plan checks the existing configuration and constructs the proposed changes i
 
     mise exec -- python3 install.py remove
 
-This removes the dedicated profile, connection and login agent. Backups and the retired runtime remain under ~/Backups/fluidvoice/engineering/. Ollama models are left installed. The pilot is scoped to the tested FluidVoice version. The install and check commands require 1.6.14. Removal is available across app versions and stops if other settings still refer to Engineering. Reassign those settings before trying again. Do not replace the entire preferences file with a partial backup.
+This removes the dedicated profile, connection and login agent. Backups and the retired runtime remain under ~/Backups/fluidvoice/engineering/. Ollama models are left installed. The pilot is scoped to the tested FluidVoice version. The install and check commands require 1.6.14. Removal is available across app versions and stops if other settings still refer to Engineering. Reassign those settings before trying again. If validation fails and the app is still starting or busy, the installer can leave the service in place. Wait for the app to be idle, then run remove to finish cleanup. Do not replace the entire preferences file with a partial backup.
 
 ## Checks
 

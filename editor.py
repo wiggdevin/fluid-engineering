@@ -63,11 +63,11 @@ CAPITAL = frozenset(
     wait stop fix leave ask try confirm verify summarize""".split()
 )
 NEGATORS = frozenset(
-    "not never no without unless only if except until before cannot nor neither".split()
+    "not never no without unless only if except until before after once cannot nor neither".split()
 )
 # No sentence boundary right before these words.
 HOLD = frozenset(
-    """if unless except until only without or before when provided but instead
+    """if unless except until only without or before after once when provided but instead
     actually not never""".split()
 )
 LEAD = frozenset(
